@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lista zadań</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; padding: 2rem 1rem;
+           transition: background-color 0.4s; }
+    main { max-width: 32rem; margin: 0 auto; background: #fff; padding: 1.5rem;
+           border-radius: 8px; }
+    #info { position: fixed; top: 1rem; right: 1rem; background: #fff;
+            padding: 0.6rem 0.9rem; border-radius: 8px; font-size: 0.9rem;
+            border: 2px solid #333; }
+    #info.error { border-color: #c00; color: #c00; }
+    form { display: flex; gap: 0.5rem; }
+    input { flex: 1; padding: 0.4rem; }
+    li { display: flex; justify-content: space-between; padding: 0.3rem 0; }
+  </style>
+</head>
+<body>
+  <div id="info">
+    Pod: <strong id="pod">…</strong><br>
+    Wersja: <strong id="version">…</strong>
+  </div>
+
+  <main>
+    <h1>Lista zadań</h1>
+    <form id="add-form">
+      <input id="title" maxlength="200" placeholder="Nowe zadanie" required>
+      <button type="submit">Dodaj</button>
+    </form>
+    <ul id="todos"></ul>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

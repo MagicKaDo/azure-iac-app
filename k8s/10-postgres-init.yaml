@@ -1,0 +1,19 @@
+# Creates a non-superuser application role. Runs only on an empty data directory.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+  namespace: iacapp
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: iacapp
+data:
+  01-app-user.sh: |
+    #!/bin/bash
+    set -e
+    # Pass the password as a psql variable so it is quoted safely.
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
+      -v app_password="$DB_PASSWORD" <<'EOSQL'
+      CREATE ROLE todo LOGIN PASSWORD :'app_password';
+      ALTER DATABASE todo OWNER TO todo;
+    EOSQL

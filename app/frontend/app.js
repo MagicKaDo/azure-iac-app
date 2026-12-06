@@ -35,8 +35,27 @@ const list = document.getElementById("todos");
 const form = document.getElementById("add-form");
 const titleInput = document.getElementById("title");
 
+const todoError = document.getElementById("todo-error");
+
+// fetch() rejects only on network errors, so check the HTTP status too.
+async function request(url, options) {
+  const res = await fetch(url, options);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res;
+}
+
+// Runs an action, then shows its error or clears the previous one.
+async function run(action) {
+  try {
+    await action();
+    todoError.textContent = "";
+  } catch (err) {
+    todoError.textContent = `Operacja nie powiodła się: ${err.message}`;
+  }
+}
+
 async function loadTodos() {
-  const res = await fetch("/api/todos");
+  const res = await request("/api/todos");
   const todos = await res.json();
   list.replaceChildren();
   for (const todo of todos) {
@@ -45,28 +64,30 @@ async function loadTodos() {
     span.textContent = todo.title;
     const btn = document.createElement("button");
     btn.textContent = "Usuń";
-    btn.onclick = async () => {
-      await fetch(`/api/todos/${todo.id}`, { method: "DELETE" });
-      loadTodos();
-    };
+    btn.onclick = () => run(async () => {
+      await request(`/api/todos/${todo.id}`, { method: "DELETE" });
+      await loadTodos();
+    });
     li.append(span, btn);
     list.append(li);
   }
 }
 
-form.onsubmit = async (event) => {
+form.onsubmit = (event) => {
   event.preventDefault();
-  await fetch("/api/todos", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ title: titleInput.value }),
+  run(async () => {
+    await request("/api/todos", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: titleInput.value }),
+    });
+    titleInput.value = "";
+    await loadTodos();
   });
-  titleInput.value = "";
-  loadTodos();
 };
 
 // --- Init ---
 
 refreshInfo();
 setInterval(refreshInfo, 2000);
-loadTodos();
+run(loadTodos);

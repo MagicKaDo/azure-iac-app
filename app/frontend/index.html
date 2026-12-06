@@ -13,6 +13,7 @@
             padding: 0.6rem 0.9rem; border-radius: 8px; font-size: 0.9rem;
             border: 2px solid #333; }
     #info.error { border-color: #c00; color: #c00; }
+    #todo-error { color: #c00; }
     form { display: flex; gap: 0.5rem; }
     input { flex: 1; padding: 0.4rem; }
     li { display: flex; justify-content: space-between; padding: 0.3rem 0; }
@@ -30,6 +31,7 @@
       <input id="title" maxlength="200" placeholder="Nowe zadanie" required>
       <button type="submit">Dodaj</button>
     </form>
+    <p id="todo-error" role="alert"></p>
     <ul id="todos"></ul>
   </main>
 

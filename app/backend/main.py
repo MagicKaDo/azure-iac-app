@@ -22,6 +22,9 @@ def connect():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     with connect() as conn:
+        # IF NOT EXISTS is not safe when replicas start at the same time.
+        # The lock is released when the transaction ends.
+        conn.execute("SELECT pg_advisory_xact_lock(1)")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS todos (

@@ -87,6 +87,7 @@ spec:
               path: /ready
               port: http
             periodSeconds: 5
+            timeoutSeconds: 4 # longer than the 3 s database connect timeout
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

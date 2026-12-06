@@ -1,0 +1,115 @@
+name: app
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "k8s/**"
+      - ".github/workflows/app.yml"
+  # Redeploy without a code change, e.g. after the infrastructure was recreated.
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+# Never interrupt a rollout in progress.
+concurrency:
+  group: app
+  cancel-in-progress: false
+
+env:
+  ACR_NAME: criacappds
+  REGISTRY: criacappds.azurecr.io
+  IMAGE_TAG: ${{ github.sha }}
+  APP_URL: http://iacapp-ds.swedencentral.cloudapp.azure.com
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    environment: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build images
+        run: |
+          docker build --build-arg APP_VERSION="$IMAGE_TAG" -t "$REGISTRY/iacapp-backend:$IMAGE_TAG" app/backend
+          docker build -t "$REGISTRY/iacapp-frontend:$IMAGE_TAG" app/frontend
+
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Push images
+        run: |
+          az acr login --name "$ACR_NAME"
+          docker push "$REGISTRY/iacapp-backend:$IMAGE_TAG"
+          docker push "$REGISTRY/iacapp-frontend:$IMAGE_TAG"
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - uses: azure/use-kubelogin@0ce7c36141aa27d4934872cf00b0120804c98a29 # v1.3
+        with:
+          kubelogin-version: v0.2.22
+
+      - name: Connect to the cluster
+        run: |
+          az aks get-credentials --resource-group rg-iacapp --name aks-iacapp
+          kubelogin convert-kubeconfig -l azurecli
+
+      # Keep existing passwords: the database only reads them on first start.
+      - name: Create database Secret if missing
+        run: |
+          existing=$(kubectl get secret postgres-credentials -n iacapp --ignore-not-found -o name)
+          if [ -z "$existing" ]; then
+            kubectl create secret generic postgres-credentials -n iacapp \
+              --from-literal=POSTGRES_PASSWORD="$(openssl rand -hex 24)" \
+              --from-literal=DB_PASSWORD="$(openssl rand -hex 24)"
+          fi
+
+      - name: Set image tag
+        run: sed -i "s/__IMAGE_TAG__/$IMAGE_TAG/" k8s/*.yaml
+
+      # The backend exits on startup if the database is not available.
+      - name: Deploy database
+        run: |
+          kubectl apply -f k8s/10-postgres-init.yaml -f k8s/20-postgres.yaml
+          kubectl rollout status statefulset/postgres -n iacapp --timeout=5m
+
+      - name: Deploy application
+        run: |
+          kubectl apply -f k8s/30-backend.yaml -f k8s/40-frontend.yaml
+          kubectl rollout status deployment/backend -n iacapp --timeout=5m
+          kubectl rollout status deployment/frontend -n iacapp --timeout=5m
+
+      - name: Check the public endpoint
+        run: |
+          for attempt in $(seq 30); do
+            version=$(curl -fsS --max-time 5 "$APP_URL/api/info" | jq -r .version) || true
+            if [ "$version" = "$IMAGE_TAG" ]; then
+              echo "Version $version is live."
+              exit 0
+            fi
+            echo "Attempt $attempt: got '$version'"
+            sleep 5
+          done
+          echo "::error::$APP_URL does not serve version $IMAGE_TAG."
+          exit 1

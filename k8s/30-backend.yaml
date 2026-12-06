@@ -53,7 +53,7 @@ spec:
               app.kubernetes.io/name: backend
       containers:
         - name: backend
-          image: criacappds.azurecr.io/iacapp-backend:v1
+          image: criacappds.azurecr.io/iacapp-backend:__IMAGE_TAG__
           ports:
             - name: http
               containerPort: 8000

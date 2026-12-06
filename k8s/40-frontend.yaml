@@ -57,7 +57,7 @@ spec:
               app.kubernetes.io/name: frontend
       containers:
         - name: frontend
-          image: criacappds.azurecr.io/iacapp-frontend:v1
+          image: criacappds.azurecr.io/iacapp-frontend:__IMAGE_TAG__
           ports:
             - name: http
               containerPort: 8080

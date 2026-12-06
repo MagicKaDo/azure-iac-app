@@ -1,0 +1,135 @@
+name: infra
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "infra/**"
+      - ".github/workflows/infra.yml"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Terraform action
+        type: choice
+        options: [apply, destroy]
+        default: apply
+
+permissions:
+  id-token: write
+  contents: read
+
+# Queue runs instead of failing on the state lock.
+concurrency:
+  group: infra
+  cancel-in-progress: false
+
+# ARM_CLIENT_ID is set per job: it comes from the job's environment.
+env:
+  ARM_USE_OIDC: "true"
+  ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  TF_VAR_cluster_admin_object_id: ${{ vars.CLUSTER_ADMIN_OBJECT_ID }}
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  # Shared by both jobs; the two lists must be computed the same way.
+  CHANGES_FILTER: >-
+    [.resource_changes[] | select(.change.actions != ["no-op"])
+    | {address, actions: .change.actions}] | sort_by(.address)
+
+defaults:
+  run:
+    working-directory: infra
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    environment: infra-plan
+    env:
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ACTION: ${{ inputs.action || 'apply' }}
+    outputs:
+      changes: ${{ steps.changes.outputs.list }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+
+      - name: Format check
+        run: terraform fmt -check -recursive
+
+      - name: Init
+        run: terraform init
+
+      - name: Validate
+        run: terraform validate
+
+      - name: Plan
+        run: |
+          if [ "$ACTION" = "destroy" ]; then
+            terraform plan -destroy -out tfplan
+          else
+            terraform plan -out tfplan
+          fi
+
+      # Resource addresses and actions only; the apply job must reproduce this list.
+      - name: List changes
+        id: changes
+        run: |
+          list=$(terraform show -json tfplan | jq -c "$CHANGES_FILTER")
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Planned changes ($ACTION)"
+            echo '```'
+            terraform show -no-color tfplan
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  apply:
+    needs: plan
+    # Nothing to change: skip the job and the approval request.
+    if: needs.plan.outputs.changes != '[]'
+    runs-on: ubuntu-24.04
+    environment: infra
+    env:
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ACTION: ${{ inputs.action || 'apply' }}
+      APPROVED_CHANGES: ${{ needs.plan.outputs.changes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+
+      - name: Init
+        run: terraform init
+
+      - name: Plan
+        run: |
+          if [ "$ACTION" = "destroy" ]; then
+            terraform plan -destroy -out tfplan
+          else
+            terraform plan -out tfplan
+          fi
+
+      # The infrastructure may have changed while the run was waiting for approval.
+      - name: Compare with approved plan
+        run: |
+          current=$(terraform show -json tfplan | jq -c "$CHANGES_FILTER")
+          if [ "$current" != "$APPROVED_CHANGES" ]; then
+            echo "::error::Plan differs from the approved one. Run the workflow again."
+            echo "Approved: $APPROVED_CHANGES"
+            echo "Current:  $current"
+            exit 1
+          fi
+
+      - name: Apply
+        run: terraform apply tfplan

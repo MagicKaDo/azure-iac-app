@@ -7,7 +7,9 @@ $Location       = 'swedencentral'
 $ResourceGroup  = 'rg-iacapp-ci'
 $StateAccount   = 'stiacapptfstateds'
 $StateGroup     = 'rg-iacapp-tfstate'
-$GitHubRepo     = 'MagicKaDo/azure-iac-app'
+# GitHub OIDC subject prefix with immutable owner and repository IDs
+# (default for repositories created after July 15, 2026).
+$GitHubSubject  = 'repo:MagicKaDo@38365134/azure-iac-app@1483558457'
 $Tags           = @('project=iacapp', 'managed-by=bootstrap-script', 'owner=ds')
 
 # Identity name -> GitHub environments allowed to use it.
@@ -48,7 +50,7 @@ foreach ($Name in $Identities.Keys) {
             --identity-name $Name `
             --resource-group $ResourceGroup `
             --issuer 'https://token.actions.githubusercontent.com' `
-            --subject "repo:$($GitHubRepo):environment:$Environment" `
+            --subject "$($GitHubSubject):environment:$Environment" `
             --audiences 'api://AzureADTokenExchange' `
             --output none
     }

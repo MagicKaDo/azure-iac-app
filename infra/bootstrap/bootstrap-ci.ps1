@@ -10,10 +10,10 @@ $StateGroup     = 'rg-iacapp-tfstate'
 $GitHubRepo     = 'MagicKaDo/azure-iac-app'
 $Tags           = @('project=iacapp', 'managed-by=bootstrap-script', 'owner=ds')
 
-# Identity name -> GitHub environment allowed to use it.
+# Identity name -> GitHub environments allowed to use it.
 $Identities = [ordered]@{
-    'id-iacapp-ci-infra' = 'infra'
-    'id-iacapp-ci-app'   = 'app'
+    'id-iacapp-ci-infra' = @('infra-plan', 'infra')
+    'id-iacapp-ci-app'   = @('app')
 }
 
 # Roles the infra pipeline may assign (must match infra/rbac.tf).
@@ -41,15 +41,17 @@ Invoke-AzCli group create --name $ResourceGroup --location $Location --tags @Tag
 foreach ($Name in $Identities.Keys) {
     Invoke-AzCli identity create --name $Name --resource-group $ResourceGroup --location $Location --tags @Tags --output none
 
-    # Trust tokens from jobs that run in the given GitHub environment only.
-    Invoke-AzCli identity federated-credential create `
-        --name "github-$($Identities[$Name])" `
-        --identity-name $Name `
-        --resource-group $ResourceGroup `
-        --issuer 'https://token.actions.githubusercontent.com' `
-        --subject "repo:$($GitHubRepo):environment:$($Identities[$Name])" `
-        --audiences 'api://AzureADTokenExchange' `
-        --output none
+    # Trust tokens from jobs that run in the given GitHub environments only.
+    foreach ($Environment in $Identities[$Name]) {
+        Invoke-AzCli identity federated-credential create `
+            --name "github-$Environment" `
+            --identity-name $Name `
+            --resource-group $ResourceGroup `
+            --issuer 'https://token.actions.githubusercontent.com' `
+            --subject "repo:$($GitHubRepo):environment:$Environment" `
+            --audiences 'api://AzureADTokenExchange' `
+            --output none
+    }
 }
 
 # Roles for the infra pipeline. The app pipeline gets its roles from Terraform,
@@ -98,6 +100,6 @@ Write-Host "AZURE_TENANT_ID       = $(az account show --query tenantId --output 
 Write-Host "AZURE_SUBSCRIPTION_ID = $SubscriptionId"
 foreach ($Name in $Identities.Keys) {
     $ClientId = az identity show --name $Name --resource-group $ResourceGroup --query clientId --output tsv
-    Write-Host "AZURE_CLIENT_ID ($($Identities[$Name])) = $ClientId"
+    Write-Host "AZURE_CLIENT_ID ($($Identities[$Name] -join ', ')) = $ClientId"
 }
 Write-Host "Done. Role propagation may take a few minutes."

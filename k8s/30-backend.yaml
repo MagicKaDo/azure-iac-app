@@ -51,12 +51,19 @@ spec:
           labelSelector:
             matchLabels:
               app.kubernetes.io/name: backend
+          # Ignore pods of the previous version during a rollout.
+          matchLabelKeys: ["pod-template-hash"]
       containers:
         - name: backend
           image: criacappds.azurecr.io/iacapp-backend:__IMAGE_TAG__
           ports:
             - name: http
               containerPort: 8000
+          # Keep serving until the pod is removed from load balancing.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 10
           env:
             - name: DB_HOST
               value: postgres

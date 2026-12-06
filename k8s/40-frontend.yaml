@@ -55,12 +55,19 @@ spec:
           labelSelector:
             matchLabels:
               app.kubernetes.io/name: frontend
+          # Ignore pods of the previous version during a rollout.
+          matchLabelKeys: ["pod-template-hash"]
       containers:
         - name: frontend
           image: criacappds.azurecr.io/iacapp-frontend:__IMAGE_TAG__
           ports:
             - name: http
               containerPort: 8080
+          # Keep serving until the pod is removed from load balancing.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 10
           resources:
             requests:
               cpu: 50m

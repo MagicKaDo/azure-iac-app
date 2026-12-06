@@ -93,11 +93,12 @@ resource "azapi_resource" "app_namespace" {
         ingress = "AllowAll"
         egress  = "AllowAll"
       }
-      # Required by the service. Sized for all app pods plus one surge pod per Deployment;
+      # Required by the service. Sized for a rollout of both Deployments at once, including
+      # terminating pods (up to 4 pods each);
       # every pod in the namespace must declare CPU and memory requests and limits.
       defaultResourceQuota = {
         cpuRequest    = "1000m"
-        cpuLimit      = "3000m"
+        cpuLimit      = "3500m"
         memoryRequest = "1Gi"
         memoryLimit   = "2Gi"
       }

@@ -66,6 +66,7 @@ spec:
               cpu: 50m
               memory: 32Mi
             limits:
+              cpu: 200m
               memory: 64Mi
           # Probes don't depend on the backend.
           livenessProbe:

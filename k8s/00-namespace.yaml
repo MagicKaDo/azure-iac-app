@@ -1,7 +1,0 @@
-# Numeric file prefixes keep `kubectl apply -f k8s/` in dependency order.
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: iacapp
-  labels:
-    app.kubernetes.io/part-of: iacapp

@@ -6,6 +6,10 @@ terraform {
       source  = "hashicorp/azurerm"
       version = "~> 5.15"
     }
+    azapi = {
+      source  = "Azure/azapi"
+      version = "~> 2.14"
+    }
   }
 
   # Storage account is created by bootstrap/bootstrap-state.ps1.

@@ -70,3 +70,29 @@ resource "azurerm_kubernetes_cluster" "main" {
     azurerm_role_assignment.aks_network_pip,
   ]
 }
+
+# Created through the Azure API, so the infra pipeline needs no access to the Kubernetes API.
+resource "azapi_resource" "app_namespace" {
+  type      = "Microsoft.ContainerService/managedClusters/managedNamespaces@2025-09-01"
+  name      = local.names.app_namespace
+  parent_id = azurerm_kubernetes_cluster.main.id
+  location  = azurerm_resource_group.main.location
+  tags      = local.tags
+
+  body = {
+    properties = {
+      labels = {
+        "app.kubernetes.io/part-of" = local.project
+      }
+      # Fail instead of taking over a namespace created outside Terraform.
+      adoptionPolicy = "Never"
+      deletePolicy   = "Delete"
+      # The service default limits ingress to the same namespace; keep traffic open,
+      # the cluster has no network policy engine.
+      defaultNetworkPolicy = {
+        ingress = "AllowAll"
+        egress  = "AllowAll"
+      }
+    }
+  }
+}

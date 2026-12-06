@@ -10,6 +10,9 @@ locals {
     nsg_aks             = "nsg-aks"
     aks                 = "aks-${local.project}"
     aks_identity        = "id-${local.project}-aks"
+    app_namespace       = local.project
+    ci_resource_group   = "rg-${local.project}-ci"
+    ci_app_identity     = "id-${local.project}-ci-app"
     public_ip           = "pip-${local.project}"
     acr                 = "cr${local.project}${local.suffix}" # ACR names allow alphanumerics only
     dns_label           = "${local.project}-${local.suffix}"

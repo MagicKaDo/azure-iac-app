@@ -12,3 +12,6 @@ provider "azurerm" {
     "Microsoft.Storage",
   ]
 }
+
+# Used only for resources azurerm does not support yet (AKS managed namespace).
+provider "azapi" {}

@@ -1,0 +1,125 @@
+name: security-tests
+
+# Requires the infrastructure and the application to be deployed.
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  app-identity:
+    runs-on: ubuntu-24.04
+    environment: app
+    # For the no-environment job, which cannot read variables of this environment.
+    outputs:
+      client-id: ${{ vars.AZURE_CLIENT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          mask-client-id: false # masked values are dropped from job outputs
+
+      - uses: azure/use-kubelogin@0ce7c36141aa27d4934872cf00b0120804c98a29 # v1.3
+        with:
+          kubelogin-version: v0.2.22
+
+      - name: Connect to the cluster
+        run: |
+          az aks get-credentials --resource-group rg-iacapp --name aks-iacapp
+          kubelogin convert-kubeconfig -l azurecli
+
+      # Server-side dry run checks permissions without creating anything.
+      - name: Check access
+        run: |
+          source .github/scripts/access-checks.sh
+
+          expect_allowed "list pods in iacapp" \
+            kubectl get pods -n iacapp
+          expect_denied "list pods in kube-system" \
+            kubectl get pods -n kube-system
+
+          expect_allowed "create ConfigMap in iacapp" \
+            kubectl create configmap access-test -n iacapp --dry-run=server
+          expect_denied "create namespace" \
+            kubectl create namespace access-test --dry-run=server
+          expect_denied "create RoleBinding in iacapp" \
+            kubectl create rolebinding access-test -n iacapp --clusterrole=view \
+              --serviceaccount=iacapp:default --dry-run=server
+
+          expect_allowed "read AKS cluster" \
+            az aks show --resource-group rg-iacapp --name aks-iacapp --output none
+          expect_denied "read Terraform state" \
+            az storage blob list --account-name stiacapptfstateds --container-name tfstate \
+              --auth-mode login --output none
+          expect_denied "create resource group" \
+            az group create --name rg-access-test --location swedencentral --output none
+
+          finish_checks
+
+  infra-identity:
+    runs-on: ubuntu-24.04
+    environment: infra-plan # same identity as infra, no approval needed
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - uses: azure/use-kubelogin@0ce7c36141aa27d4934872cf00b0120804c98a29 # v1.3
+        with:
+          kubelogin-version: v0.2.22
+
+      - name: Connect to the cluster
+        run: |
+          az aks get-credentials --resource-group rg-iacapp --name aks-iacapp
+          kubelogin convert-kubeconfig -l azurecli
+
+      - name: Check access
+        run: |
+          source .github/scripts/access-checks.sh
+
+          expect_allowed "read AKS cluster"             az aks show --resource-group rg-iacapp --name aks-iacapp --output none
+          expect_denied "list pods in iacapp"             kubectl get pods -n iacapp
+
+          # Reader is harmless, but not on the list of roles this identity may assign.
+          scope=$(az group show --name rg-iacapp-ci --query id --output tsv)
+          principal_id=$(az identity show --resource-group rg-iacapp-ci --name id-iacapp-ci-infra             --query principalId --output tsv)
+          expect_denied "assign a role outside the allowed list"             az role assignment create --role Reader --scope "$scope"               --assignee-object-id "$principal_id" --assignee-principal-type ServicePrincipal               --output none
+
+          finish_checks
+
+  # Tries to log in as the app identity; the token subject names the branch, not an environment.
+  no-environment:
+    needs: app-identity
+    runs-on: ubuntu-24.04
+    env:
+      CLIENT_ID: ${{ needs.app-identity.outputs.client-id }}
+      TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check login
+        run: |
+          source .github/scripts/access-checks.sh
+
+          token=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN"             "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange" | jq -r .value)
+          echo "::add-mask::$token"
+
+          expect_denied "log in without a GitHub environment"             az login --service-principal --username "$CLIENT_ID" --tenant "$TENANT_ID"               --federated-token "$token" --output none
+
+          finish_checks

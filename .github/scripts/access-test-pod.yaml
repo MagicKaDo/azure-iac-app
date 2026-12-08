@@ -1,0 +1,26 @@
+# Meets the "restricted" Pod Security Standard. Only ever sent as a server-side dry run.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: access-test
+  namespace: iacapp
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: test
+      image: busybox
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+        limits:
+          cpu: 10m
+          memory: 16Mi
+      securityContext:
+        privileged: false
+        allowPrivilegeEscalation: false
+        runAsNonRoot: true
+        capabilities:
+          drop: ["ALL"]
+        seccompProfile:
+          type: RuntimeDefault

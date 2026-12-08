@@ -83,6 +83,8 @@ resource "azapi_resource" "app_namespace" {
     properties = {
       labels = {
         "app.kubernetes.io/part-of" = local.project
+        # Reject privileged pods; RBAC Writer alone would allow them.
+        "pod-security.kubernetes.io/enforce" = "restricted"
       }
       # Fail instead of taking over a namespace created outside Terraform.
       adoptionPolicy = "Never"

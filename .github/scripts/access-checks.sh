@@ -3,8 +3,8 @@
 
 failures=0
 
-# Only permission errors count as a denial; a typo or a missing resource must not pass as one.
-denied_pattern='is forbidden: User|AuthorizationFailed|do not have the required permissions|AADSTS700213'
+# Only access control errors count as a denial; a typo or a missing resource must not pass as one.
+denied_pattern='is forbidden: User|is forbidden: violates PodSecurity|AuthorizationFailed|do not have the required permissions|AADSTS700213'
 
 run_check() {
   local expected=$1 name=$2 actual output reason="" result=PASS

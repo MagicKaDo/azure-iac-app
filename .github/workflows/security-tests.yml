@@ -54,6 +54,16 @@ jobs:
             kubectl create rolebinding access-test -n iacapp --clusterrole=view \
               --serviceaccount=iacapp:default --dry-run=server
 
+          # The role allows both pods; Pod Security Admission must stop the second one.
+          pod=.github/scripts/access-test-pod.yaml
+          sed -e 's/privileged: false/privileged: true/' \
+              -e 's/allowPrivilegeEscalation: false/allowPrivilegeEscalation: true/' \
+              "$pod" > privileged-pod.yaml
+          expect_allowed "create restricted pod in iacapp" \
+            kubectl create -f "$pod" --dry-run=server
+          expect_denied "create privileged pod in iacapp" \
+            kubectl create -f privileged-pod.yaml --dry-run=server
+
           expect_allowed "read AKS cluster" \
             az aks show --resource-group rg-iacapp --name aks-iacapp --output none
           expect_denied "read Terraform state" \

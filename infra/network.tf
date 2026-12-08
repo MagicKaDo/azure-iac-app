@@ -89,3 +89,23 @@ resource "azurerm_subnet_network_security_group_association" "aks" {
   subnet_id                 = azurerm_subnet.aks.id
   network_security_group_id = azurerm_network_security_group.aks.id
 }
+
+# The storage account is created by bootstrap/bootstrap-logs.ps1 and outlives the VNet.
+# Its ID is built by hand: the data source would put the account keys in the state.
+resource "azurerm_network_watcher_flow_log" "vnet" {
+  name               = local.names.flow_log
+  target_resource_id = azurerm_virtual_network.main.id
+  storage_account_id = "/subscriptions/${data.azurerm_client_config.current.subscription_id}/resourceGroups/${local.names.logs_resource_group}/providers/Microsoft.Storage/storageAccounts/${local.names.logs_account}"
+  enabled            = true
+  version            = 2
+  tags               = local.tags
+
+  # Azure creates one Network Watcher per region on its own.
+  network_watcher_name = "NetworkWatcher_${var.location}"
+  resource_group_name  = "NetworkWatcherRG"
+
+  retention_policy {
+    enabled = true
+    days    = 30
+  }
+}

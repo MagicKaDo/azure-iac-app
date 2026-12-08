@@ -14,6 +14,9 @@ locals {
     ci_resource_group   = "rg-${local.project}-ci"
     ci_app_identity     = "id-${local.project}-ci-app"
     public_ip           = "pip-${local.project}"
+    flow_log            = "fl-${local.project}"
+    logs_resource_group = "rg-${local.project}-logs"
+    logs_account        = "st${local.project}flow${local.suffix}"
     acr                 = "cr${local.project}${local.suffix}" # ACR names allow alphanumerics only
     dns_label           = "${local.project}-${local.suffix}"
   }

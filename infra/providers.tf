@@ -8,6 +8,7 @@ provider "azurerm" {
     "Microsoft.Compute",
     "Microsoft.ContainerRegistry",
     "Microsoft.ContainerService",
+    "Microsoft.Insights", # required by flow logs
     "Microsoft.Network",
     "Microsoft.Storage",
   ]

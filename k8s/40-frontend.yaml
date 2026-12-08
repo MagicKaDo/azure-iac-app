@@ -48,6 +48,7 @@ spec:
         runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
+      automountServiceAccountToken: false # no access to the Kubernetes API needed
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname

@@ -43,6 +43,7 @@ spec:
         runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
+      automountServiceAccountToken: false # no access to the Kubernetes API needed
       # Soft spread: must still schedule when only one node is available.
       topologySpreadConstraints:
         - maxSkew: 1

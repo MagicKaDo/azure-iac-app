@@ -38,6 +38,7 @@ env:
 
 defaults:
   run:
+    shell: bash # explicit bash also sets pipefail
     working-directory: infra
 
 jobs:
@@ -81,6 +82,10 @@ jobs:
         id: changes
         run: |
           list=$(terraform show -json tfplan | jq -c "$CHANGES_FILTER")
+          if ! jq -e 'type == "array"' <<<"$list" > /dev/null; then
+            echo "::error::Could not read the list of planned changes."
+            exit 1
+          fi
           echo "list=$list" >> "$GITHUB_OUTPUT"
           {
             echo "### Planned changes ($ACTION)"
@@ -124,6 +129,10 @@ jobs:
       - name: Compare with approved plan
         run: |
           current=$(terraform show -json tfplan | jq -c "$CHANGES_FILTER")
+          if ! jq -e 'type == "array"' <<<"$current" > /dev/null; then
+            echo "::error::Could not read the list of planned changes."
+            exit 1
+          fi
           if [ "$current" != "$APPROVED_CHANGES" ]; then
             echo "::error::Plan differs from the approved one. Run the workflow again."
             echo "Approved: $APPROVED_CHANGES"

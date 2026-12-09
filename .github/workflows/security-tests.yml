@@ -131,7 +131,7 @@ jobs:
           principal_id=$(az identity show --resource-group rg-iacapp-ci --name id-iacapp-ci-infra \
             --query principalId --output tsv)
           expect_denied "assign a role outside the allowed list" \
-            "does not have authorization[^']*'Microsoft.Authorization/roleAssignments/write'" \
+            "ABAC condition that is not fulfilled to perform action 'Microsoft.Authorization/roleAssignments/write'" \
             az role assignment create --role Reader --scope "$scope" \
               --assignee-object-id "$principal_id" --assignee-principal-type ServicePrincipal \
               --output none

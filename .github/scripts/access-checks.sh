@@ -15,7 +15,8 @@ run_check() {
     actual=denied
   else
     actual=error
-    reason=$(head -n 3 <<<"$output")
+    # Enough to diagnose the error, without subscription and object IDs.
+    reason=$(head -n 3 <<<"$output" | sed -E 's/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/<id>/g')
   fi
 
   if [ "$actual" != "$expected" ]; then

@@ -3,20 +3,19 @@
 
 failures=0
 
-# Only access control errors count as a denial; a typo or a missing resource must not pass as one.
-denied_pattern='is forbidden: User|is forbidden: violates PodSecurity|AuthorizationFailed|do not have the required permissions|AADSTS700213'
-
+# A denial counts only if the output matches the reason given for that check.
+# Anything else (a typo, a missing resource, a denial from another layer) is an error.
 run_check() {
-  local expected=$1 name=$2 actual output reason="" result=PASS
-  shift 2
+  local expected=$1 name=$2 reason_pattern=$3 actual output reason="" result=PASS
+  shift 3
 
   if output=$("$@" 2>&1); then
     actual=allowed
-  elif reason=$(grep -m1 -E "$denied_pattern" <<<"$output"); then
+  elif [ -n "$reason_pattern" ] && reason=$(grep -m1 -oiE "$reason_pattern" <<<"$output"); then
     actual=denied
   else
     actual=error
-    reason=$output
+    reason=$(head -n 3 <<<"$output")
   fi
 
   if [ "$actual" != "$expected" ]; then
@@ -24,14 +23,21 @@ run_check() {
     failures=$((failures + 1))
   fi
 
-  # Command output is never printed on success: the logs are public.
+  # Only the matched part of a denial is printed: the logs are public.
   echo "$result | expected: $expected | actual: $actual | $name"
   if [ -n "$reason" ]; then
     echo "       $reason"
   fi
 }
 
-expect_allowed() { run_check allowed "$@"; }
+# expect_allowed <name> <command...>
+expect_allowed() {
+  local name=$1
+  shift
+  run_check allowed "$name" "" "$@"
+}
+
+# expect_denied <name> <reason regex> <command...>
 expect_denied() { run_check denied "$@"; }
 
 finish_checks() {

@@ -8,6 +8,10 @@ permissions:
   id-token: write
   contents: read
 
+defaults:
+  run:
+    shell: bash # explicit bash also sets pipefail
+
 jobs:
   app-identity:
     runs-on: ubuntu-24.04
@@ -44,33 +48,44 @@ jobs:
           expect_allowed "list pods in iacapp" \
             kubectl get pods -n iacapp
           expect_denied "list pods in kube-system" \
+            'cannot list resource "pods" in API group "" in the namespace "kube-system"' \
             kubectl get pods -n kube-system
 
           expect_allowed "create ConfigMap in iacapp" \
             kubectl create configmap access-test -n iacapp --dry-run=server
           expect_denied "create namespace" \
+            'cannot create resource "namespaces" in API group "" at the cluster scope' \
             kubectl create namespace access-test --dry-run=server
           expect_denied "create RoleBinding in iacapp" \
+            'cannot create resource "rolebindings" in API group "rbac.authorization.k8s.io" in the namespace "iacapp"' \
             kubectl create rolebinding access-test -n iacapp --clusterrole=view \
               --serviceaccount=iacapp:default --dry-run=server
 
-          # The role allows both pods; Pod Security Admission must stop the second one.
+          # The role allows all three pods; Pod Security Admission must stop the last two.
+          # The "baseline" level would allow privilege escalation, so the second pod
+          # shows that "restricted" is the level being enforced.
           pod=.github/scripts/access-test-pod.yaml
-          sed -e 's/privileged: false/privileged: true/' \
-              -e 's/allowPrivilegeEscalation: false/allowPrivilegeEscalation: true/' \
-              "$pod" > privileged-pod.yaml
+          sed 's/allowPrivilegeEscalation: false/allowPrivilegeEscalation: true/' "$pod" > escalation-pod.yaml
+          sed 's/privileged: false/privileged: true/' escalation-pod.yaml > privileged-pod.yaml
           expect_allowed "create restricted pod in iacapp" \
             kubectl create -f "$pod" --dry-run=server
+          expect_denied "create pod with privilege escalation in iacapp" \
+            'violates PodSecurity "restricted:[^"]+": allowPrivilegeEscalation != false' \
+            kubectl create -f escalation-pod.yaml --dry-run=server
           expect_denied "create privileged pod in iacapp" \
+            'violates PodSecurity "restricted:[^"]+": .*privileged \([^)]*\)' \
             kubectl create -f privileged-pod.yaml --dry-run=server
 
           expect_allowed "read AKS cluster" \
             az aks show --resource-group rg-iacapp --name aks-iacapp --output none
-          expect_denied "read Terraform state" \
-            az storage blob list --account-name stiacapptfstateds --container-name tfstate \
-              --auth-mode login --output none
+          expect_denied "read Terraform state properties" \
+            'AuthorizationPermissionMismatch|do not have the required permissions' \
+            az storage blob show --account-name stiacapptfstateds --container-name tfstate \
+              --name iacapp.tfstate --auth-mode login --output none
+          # A real write: if it is not denied, the run ID in the name shows which run created the group.
           expect_denied "create resource group" \
-            az group create --name rg-access-test --location swedencentral --output none
+            "does not have authorization[^']*'Microsoft.Resources/subscriptions/resourceGroups/write'" \
+            az group create --name "rg-access-test-$GITHUB_RUN_ID" --location swedencentral --output none
 
           finish_checks
 
@@ -101,19 +116,33 @@ jobs:
         run: |
           source .github/scripts/access-checks.sh
 
-          expect_allowed "read AKS cluster"             az aks show --resource-group rg-iacapp --name aks-iacapp --output none
-          expect_denied "list pods in iacapp"             kubectl get pods -n iacapp
+          expect_allowed "read AKS cluster" \
+            az aks show --resource-group rg-iacapp --name aks-iacapp --output none
+          expect_denied "list pods in iacapp" \
+            'cannot list resource "pods" in API group "" in the namespace "iacapp"' \
+            kubectl get pods -n iacapp
+          expect_allowed "read Terraform state properties" \
+            az storage blob show --account-name stiacapptfstateds --container-name tfstate \
+              --name iacapp.tfstate --auth-mode login --output none
 
-          # Reader is harmless, but not on the list of roles this identity may assign.
+          # A real write. Reader is harmless, but not on the list of roles this identity may assign;
+          # if it is not denied, the assignment has to be removed by hand.
           scope=$(az group show --name rg-iacapp-ci --query id --output tsv)
-          principal_id=$(az identity show --resource-group rg-iacapp-ci --name id-iacapp-ci-infra             --query principalId --output tsv)
-          expect_denied "assign a role outside the allowed list"             az role assignment create --role Reader --scope "$scope"               --assignee-object-id "$principal_id" --assignee-principal-type ServicePrincipal               --output none
+          principal_id=$(az identity show --resource-group rg-iacapp-ci --name id-iacapp-ci-infra \
+            --query principalId --output tsv)
+          expect_denied "assign a role outside the allowed list" \
+            "does not have authorization[^']*'Microsoft.Authorization/roleAssignments/write'" \
+            az role assignment create --role Reader --scope "$scope" \
+              --assignee-object-id "$principal_id" --assignee-principal-type ServicePrincipal \
+              --output none
 
           finish_checks
 
   # Tries to log in as the app identity; the token subject names the branch, not an environment.
   no-environment:
     needs: app-identity
+    # Also after failed checks in app-identity: the client ID comes from a variable.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     env:
       CLIENT_ID: ${{ needs.app-identity.outputs.client-id }}
@@ -127,9 +156,17 @@ jobs:
         run: |
           source .github/scripts/access-checks.sh
 
-          token=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN"             "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange" | jq -r .value)
+          if [ -z "$CLIENT_ID" ]; then
+            echo "::error::No client ID from the app-identity job."
+            exit 1
+          fi
+          token=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange" | jq -er .value)
           echo "::add-mask::$token"
 
-          expect_denied "log in without a GitHub environment"             az login --service-principal --username "$CLIENT_ID" --tenant "$TENANT_ID"               --federated-token "$token" --output none
+          expect_denied "log in without a GitHub environment" \
+            "AADSTS700213: No matching federated identity record found for presented assertion subject '[^']*'" \
+            az login --service-principal --username "$CLIENT_ID" --tenant "$TENANT_ID" \
+              --federated-token "$token" --output none
 
           finish_checks
